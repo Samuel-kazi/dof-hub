@@ -427,7 +427,14 @@ export const REPORT_KINDS: ReportKind[] = [
     key: "manifest.list",
     scope: "manifest",
     label: "Checkout list",
-    description: "The list as it stands, grouped by category, with make/model, accessories and notes for each item.",
+    description: "The list as it stands, grouped by category, with notes for each item. Choose which extra columns to include.",
+    fields: [
+      { key: "colModel", label: "Column: Make/model", kind: "checkbox", default: true },
+      { key: "colSerial", label: "Column: Serial number", kind: "checkbox", default: false },
+      { key: "colAccessories", label: "Column: Accessories", kind: "checkbox", default: true },
+      { key: "colPackaging", label: "Column: Packaging", kind: "checkbox", default: false },
+      { key: "colCost", label: "Column: Cost", kind: "checkbox", default: false },
+    ],
     build: (_a, p) => {
       const m = getDb().manifests.find((x) => x.id === p.manifestId);
       if (!m) throw new RuleError("Checkout list not found.");
@@ -441,18 +448,26 @@ export const REPORT_KINDS: ReportKind[] = [
         if (!groups.has(label)) groups.set(label, []);
         groups.get(label)!.push(l);
       }
-      const head = [
-        "Asset code",
-        "Item",
-        "Make/model",
-        "Qty",
-        "Condition out",
-        "Photos",
-        "Accessories",
-        "Info",
-        ...(m.status === "returned" ? ["Came back"] : []),
+      type Line = (typeof m.lines)[number];
+      type Item = ReturnType<typeof getItem>;
+      const col = (head: string, weight: number, cell: (item: Item, l: Line) => string) => ({ head, weight, cell });
+      const lineCost = (item: Item, l: Line) => (item?.unitCost ?? 0) * l.quantity;
+      const cols = [
+        col("Asset code", 1.6, (_i, l) => l.equipmentId),
+        col("Item", 2.2, (i, l) => i?.name ?? l.equipmentId),
+        ...(p.colModel ? [col("Make/model", 1.8, (i) => [i?.make, i?.model].filter(Boolean).join(" ") || "—")] : []),
+        ...(p.colSerial ? [col("Serial", 1.6, (i) => i?.serialNumber || (i?.trackingType === "serialized" ? "—" : "Batch"))] : []),
+        col("Qty", 0.6, (_i, l) => String(l.quantity)),
+        col("Condition out", 1.4, (_i, l) => l.conditionOut),
+        col("Photos", 0.8, (_i, l) => (l.photosOut.length ? `${l.photosOut.length} attached` : "None")),
+        ...(p.colAccessories ? [col("Accessories", 1.8, (i) => i?.accessories || "None listed")] : []),
+        ...(p.colPackaging ? [col("Packaging", 1.6, (i) => i?.packaging || "—")] : []),
+        ...(p.colCost ? [col("Cost", 1, (i, l) => (lineCost(i, l) ? lineCost(i, l).toLocaleString() : ""))] : []),
+        col("Info", 2, (i) => i?.info || ""),
       ];
-      const weights = [1.6, 2.2, 1.8, 0.6, 1.4, 0.8, 1.8, 2, ...(m.status === "returned" ? [2] : [])];
+      const head = [...cols.map((c) => c.head), ...(m.status === "returned" ? ["Came back"] : [])];
+      const weights = [...cols.map((c) => c.weight), ...(m.status === "returned" ? [2] : [])];
+      const totalCost = m.lines.reduce((n, l) => n + lineCost(getItem(l.equipmentId), l), 0);
       return doc(
         `Checkout list ${m.id}`,
         `${rec ? displayTitle(rec) : m.contentId}, ${manifestStatusView(m).label}`,
@@ -477,16 +492,7 @@ export const REPORT_KINDS: ReportKind[] = [
               weights,
               rows: lines.map((l) => {
                 const item = getItem(l.equipmentId);
-                const row = [
-                  l.equipmentId,
-                  item?.name ?? l.equipmentId,
-                  [item?.make, item?.model].filter(Boolean).join(" ") || "—",
-                  String(l.quantity),
-                  l.conditionOut,
-                  l.photosOut.length ? `${l.photosOut.length} attached` : "None",
-                  item?.accessories || "None listed",
-                  item?.info || "",
-                ];
+                const row = cols.map((c) => c.cell(item, l));
                 if (m.status === "returned")
                   row.push(
                     `${l.returnedGood ? `${l.returnedGood} fine` : ""}${l.damaged ? ` ${l.damaged} damaged` : ""}${l.lost ? ` ${l.lost} lost` : ""}${l.conditionIn ? `, ${l.conditionIn}` : ""}`.trim(),
@@ -495,6 +501,7 @@ export const REPORT_KINDS: ReportKind[] = [
               }),
             },
           ]),
+          ...(p.colCost ? [{ type: "para", text: `Total cost of items on this list: ${totalCost.toLocaleString()}` } as Block] : []),
           { type: "para", text: "Released by: ______________________________   Date: ______________" },
           { type: "para", text: "Received by: ______________________________   Date: ______________" },
         ],
