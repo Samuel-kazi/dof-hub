@@ -199,12 +199,8 @@ await t("the checkout list report lets you choose cost, serial, make/model, acce
   const m = getDb().manifests.find((x) => x.id === "DOF-MF-001")!;
   const plain = reportToText(buildReport(hop(), "manifest.list", { manifestId: m.id }));
   for (const col of ["Serial", "Packaging", "Cost"]) assert.ok(!plain.includes(col), `${col} is off by default`);
-  const bare = reportToText(
-    buildReport(hop(), "manifest.list", { manifestId: m.id, colModel: false, colAccessories: false }),
-  );
+  const bare = reportToText(buildReport(hop(), "manifest.list", { manifestId: m.id, colModel: false, colAccessories: false }));
   for (const col of ["Make/model", "Accessories"]) assert.ok(!bare.includes(col), `${col} can be turned off`);
-  const full = reportToText(
-    buildReport(hop(), "manifest.list", { manifestId: m.id, colSerial: true, colPackaging: true, colCost: true }),
-  );
+  const full = reportToText(buildReport(hop(), "manifest.list", { manifestId: m.id, colSerial: true, colPackaging: true, colCost: true }));
   for (const col of ["Make/model", "Serial", "Accessories", "Packaging", "Cost", "Total cost"]) assert.ok(full.includes(col), col);
 });
